@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Marginalia">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#b9552f"/>
+  <!-- margin rule -->
+  <line x1="22" y1="18" x2="22" y2="46" stroke="#fdf6ef" stroke-opacity="0.4" stroke-width="2" stroke-linecap="round"/>
+  <!-- text lines; the middle one is "highlighted" in the annotation yellow -->
+  <rect x="28" y="21" width="24" height="5" rx="2.5" fill="#fdf6ef" fill-opacity="0.92"/>
+  <rect x="28" y="30" width="28" height="5" rx="2.5" fill="#f2c14e"/>
+  <rect x="28" y="39" width="20" height="5" rx="2.5" fill="#fdf6ef" fill-opacity="0.92"/>
+</svg>

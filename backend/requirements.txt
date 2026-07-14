@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+ollama
+chromadb
+pypdf
+python-multipart
+python-dotenv
+ddgs
+anthropic
+openai
