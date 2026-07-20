@@ -55,11 +55,27 @@ export default function App() {
   const [webEnabled, setWebEnabled] = useState(false); // allow the web_search tool
   const [config, setConfig] = useState(loadConfig); // { provider, model, apiKey }
   const [showSettings, setShowSettings] = useState(false);
+  const [documents, setDocuments] = useState([]); // filenames already uploaded
+  const [selectedDocument, setSelectedDocument] = useState(""); // "" = search all
 
   function saveConfig(c) {
     setConfig(c);
     localStorage.setItem("llm-config", JSON.stringify(c));
   }
+
+  async function refreshDocuments() {
+    try {
+      const res = await fetch(`${API}/documents`);
+      const data = await res.json();
+      setDocuments(data.documents || []);
+    } catch {
+      /* backend not reachable yet; leave the list as-is */
+    }
+  }
+
+  useEffect(() => {
+    refreshDocuments();
+  }, []);
 
   const providerLabel =
     PROVIDERS.find((p) => p.id === config.provider)?.label || config.provider;
@@ -90,6 +106,8 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Upload failed");
       setUploadStatus(`Added "${data.filename}" (${data.chunks_added} chunks).`);
+      setSelectedDocument(data.filename); // scope chat to the file just added
+      refreshDocuments();
 
       // If it's a PDF, show it in the viewer. The file is already in the
       // browser, so we render it from a local object URL — no download needed.
@@ -119,6 +137,12 @@ export default function App() {
     const q = question.trim();
     if (!q || loading) return;
 
+    // Prior turns, sent so follow-up questions can reference earlier answers.
+    // Built before appending this turn's placeholder messages.
+    const history = messages
+      .filter((m) => m.text)
+      .map((m) => ({ role: m.role, content: m.text }));
+
     setMessages((m) => [
       ...m,
       { role: "user", text: q },
@@ -138,6 +162,8 @@ export default function App() {
           provider: config.provider,
           model: config.model,
           api_key: config.apiKey,
+          history,
+          document: selectedDocument,
         }),
       });
       if (!res.ok) {
@@ -179,6 +205,21 @@ export default function App() {
           <h1>Marginalia</h1>
         </div>
         <div className="topbar-right">
+          {documents.length > 0 && (
+            <select
+              className="doc-picker"
+              value={selectedDocument}
+              onChange={(e) => setSelectedDocument(e.target.value)}
+              title="Which document(s) to search when answering"
+            >
+              <option value="">All documents</option>
+              {documents.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
           <label className="upload">
             <input type="file" accept=".pdf,.txt,.md" onChange={handleUpload} />
             <span>Upload a PDF or text file</span>
@@ -239,6 +280,16 @@ export default function App() {
               />
               🌐 Allow web search
             </label>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                className="new-chat-btn"
+                onClick={() => setMessages([])}
+                disabled={loading}
+              >
+                New chat
+              </button>
+            )}
           </div>
 
           <form className="ask" onSubmit={handleAsk}>

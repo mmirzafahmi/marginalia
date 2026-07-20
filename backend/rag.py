@@ -66,16 +66,33 @@ def ingest_document(file_bytes: bytes, filename: str) -> int:
     return len(chunks)
 
 
+def list_documents() -> list[str]:
+    """Distinct filenames currently in the vector store, for the document picker."""
+    if _collection.count() == 0:
+        return []
+    metadatas = _collection.get(include=["metadatas"])["metadatas"]
+    return sorted({m.get("source", "unknown") for m in metadatas})
+
+
 # ---------------------------------------------------------------------------
 # Step 2 — RETRIEVE
 # ---------------------------------------------------------------------------
-def retrieve(question: str, n_results: int = 4) -> tuple[str | None, list[str]]:
+def retrieve(
+    question: str, n_results: int = 4, document: str | None = None
+) -> tuple[str | None, list[str]]:
     """Find chunks closest in meaning. Returns (context, sources); context is
-    None when no documents exist yet."""
+    None when no documents exist yet (or none match `document`, if given).
+
+    document, when set, restricts the search to chunks from that one file —
+    otherwise the whole collection is searched.
+    """
     if _collection.count() == 0:
         return None, []
-    results = _collection.query(query_texts=[question], n_results=n_results)
+    where = {"source": document} if document else None
+    results = _collection.query(query_texts=[question], n_results=n_results, where=where)
     chunks = results["documents"][0]
+    if not chunks:
+        return None, []
     sources = list(dict.fromkeys(m.get("source", "unknown") for m in results["metadatas"][0]))
     return "\n\n---\n\n".join(chunks), sources
 
@@ -140,25 +157,32 @@ def web_search(query: str, max_results: int = 5) -> str:
 # ---------------------------------------------------------------------------
 # Step 3 — GENERATE (delegated to the chosen provider)
 # ---------------------------------------------------------------------------
+# Prior turns sent with each request; older messages are dropped to keep the
+# prompt from growing unbounded (especially for local models' small context).
+_MAX_HISTORY_MESSAGES = 12
+
+
 def stream_answer(
     question, context, annotations="", allow_web=False,
-    provider="local", model=None, api_key="",
+    provider="local", model=None, api_key="", history=None,
 ):
     """Generator yielding the answer as text chunks, from the chosen provider."""
     system, user = _build_prompt(context, question, annotations, allow_web)
-    yield from providers.generate(provider, model, api_key, system, user, allow_web, web_search)
+    history = (history or [])[-_MAX_HISTORY_MESSAGES:]
+    yield from providers.generate(provider, model, api_key, system, user, allow_web, web_search, history)
 
 
 def answer_question(
     question, n_results=4, annotations="", provider="local", model=None,
-    api_key="", allow_web=False,
+    api_key="", allow_web=False, history=None, document=None,
 ) -> dict:
     """Non-streaming answer (used by the /chat endpoint)."""
-    context, sources = retrieve(question, n_results)
+    context, sources = retrieve(question, n_results, document=document)
     if context is None:
         return {"answer": "No documents have been uploaded yet. Upload a file first.", "sources": []}
     system, user = _build_prompt(context, question, annotations, allow_web)
+    history = (history or [])[-_MAX_HISTORY_MESSAGES:]
     text = "".join(
-        providers.generate(provider, model, api_key, system, user, allow_web, web_search)
+        providers.generate(provider, model, api_key, system, user, allow_web, web_search, history)
     )
     return {"answer": text, "sources": sources}

@@ -12,6 +12,7 @@ Run it with:  uvicorn main:app --reload
 """
 
 import json
+from typing import Literal
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,6 +35,11 @@ app.add_middleware(
 )
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class ChatRequest(BaseModel):
     question: str
     # The user's highlights + notes from the PDF viewer, pre-formatted as text
@@ -46,6 +52,12 @@ class ChatRequest(BaseModel):
     provider: str = "local"  # local | anthropic | openai | openrouter
     model: str = ""  # empty -> the provider's default model
     api_key: str = ""  # required for cloud providers; unused for local
+    # Prior turns in this conversation, oldest first, NOT including `question`.
+    # Lets follow-up questions reference earlier answers.
+    history: list[ChatMessage] = []
+    # Filename to restrict retrieval to. Empty string searches every uploaded
+    # document (the original behavior).
+    document: str = ""
 
 
 @app.get("/health")
@@ -63,6 +75,11 @@ async def upload(file: UploadFile = File(...)):
     return {"filename": file.filename, "chunks_added": n_chunks}
 
 
+@app.get("/documents")
+def documents():
+    return {"documents": rag.list_documents()}
+
+
 @app.post("/chat")
 def chat(req: ChatRequest):
     if not req.question.strip():
@@ -74,6 +91,8 @@ def chat(req: ChatRequest):
         model=req.model,
         api_key=req.api_key,
         allow_web=req.web,
+        history=[m.model_dump() for m in req.history],
+        document=req.document or None,
     )
 
 
@@ -83,12 +102,19 @@ def chat_stream(req: ChatRequest):
         raise HTTPException(status_code=400, detail="Question is empty.")
 
     # Retrieve first so we know the sources before streaming the answer.
-    context, sources = rag.retrieve(req.question)
+    context, sources = rag.retrieve(req.question, document=req.document or None)
 
     if context is None:
-        # No documents uploaded yet — stream a short message.
+        # Nothing to answer from — either no documents at all, or none match
+        # the selected document filter.
+        msg = (
+            f'No content found for "{req.document}".'
+            if req.document
+            else "No documents have been uploaded yet. Upload a file first."
+        )
+
         def empty():
-            yield "No documents have been uploaded yet. Upload a file first."
+            yield msg
 
         return StreamingResponse(empty(), media_type="text/plain")
 
@@ -104,6 +130,7 @@ def chat_stream(req: ChatRequest):
             provider=req.provider,
             model=req.model,
             api_key=req.api_key,
+            history=[m.model_dump() for m in req.history],
         ),
         media_type="text/plain",
         headers=headers,

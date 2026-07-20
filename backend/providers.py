@@ -74,17 +74,23 @@ def _default_model(provider: str) -> str:
     }.get(provider, "qwen2.5:7b")
 
 
-def generate(provider, model, api_key, system, user, allow_web, web_search):
-    """Route to the chosen provider. Yields the answer as text chunks."""
+def generate(provider, model, api_key, system, user, allow_web, web_search, history=None):
+    """Route to the chosen provider. Yields the answer as text chunks.
+
+    history is prior conversation turns as [{"role": "user"/"assistant",
+    "content": str}, ...], oldest first, NOT including the current question
+    (that's `user`).
+    """
+    history = history or []
     model = (model or "").strip() or _default_model(provider)
     try:
         if provider == "local":
-            yield from _ollama(model, system, user, allow_web, web_search)
+            yield from _ollama(model, system, user, allow_web, web_search, history)
         elif provider == "anthropic":
-            yield from _anthropic(model, api_key, system, user, allow_web, web_search)
+            yield from _anthropic(model, api_key, system, user, allow_web, web_search, history)
         elif provider in ("openai", "openrouter"):
             base_url = "https://openrouter.ai/api/v1" if provider == "openrouter" else None
-            yield from _openai(model, api_key, base_url, system, user, allow_web, web_search)
+            yield from _openai(model, api_key, base_url, system, user, allow_web, web_search, history)
         else:
             yield f"[Unknown provider: {provider}]"
     except Exception as e:
@@ -95,11 +101,11 @@ def generate(provider, model, api_key, system, user, allow_web, web_search):
 # ---------------------------------------------------------------------------
 # Local — Ollama
 # ---------------------------------------------------------------------------
-def _ollama(model, system, user, allow_web, web_search):
+def _ollama(model, system, user, allow_web, web_search, history):
     import ollama
 
     options = {"temperature": 0.2, "num_ctx": 8192}
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": user}]
 
     if not allow_web:
         for chunk in ollama.chat(model=model, messages=messages, options=options, stream=True):
@@ -130,11 +136,11 @@ def _ollama(model, system, user, allow_web, web_search):
 # ---------------------------------------------------------------------------
 # OpenAI and OpenRouter (same API; OpenRouter just uses a different base_url)
 # ---------------------------------------------------------------------------
-def _openai(model, api_key, base_url, system, user, allow_web, web_search):
+def _openai(model, api_key, base_url, system, user, allow_web, web_search, history):
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, base_url=base_url)
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": user}]
 
     if not allow_web:
         stream = client.chat.completions.create(
@@ -187,7 +193,7 @@ def _openai(model, api_key, base_url, system, user, allow_web, web_search):
 # ---------------------------------------------------------------------------
 # Anthropic (Claude)
 # ---------------------------------------------------------------------------
-def _anthropic(model, api_key, system, user, allow_web, web_search):
+def _anthropic(model, api_key, system, user, allow_web, web_search, history):
     import anthropic
 
     client = anthropic.Anthropic(api_key=api_key)
@@ -195,13 +201,13 @@ def _anthropic(model, api_key, system, user, allow_web, web_search):
     if not allow_web:
         with client.messages.stream(
             model=model, max_tokens=2048, system=system,
-            messages=[{"role": "user", "content": user}],
+            messages=[*history, {"role": "user", "content": user}],
         ) as stream:
             for text in stream.text_stream:
                 yield text
         return
 
-    messages = [{"role": "user", "content": user}]
+    messages = [*history, {"role": "user", "content": user}]
     # Agent loop: ask the model, and if it asks to call web_search, run it and
     # feed the result back in, then ask again — up to _MAX_WEB_ROUNDS times.
     for _ in range(_MAX_WEB_ROUNDS):

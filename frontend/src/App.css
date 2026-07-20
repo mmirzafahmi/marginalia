@@ -79,6 +79,22 @@ body {
   color: var(--ink-muted);
 }
 
+.doc-picker {
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--ink);
+  max-width: 220px;
+}
+
+.doc-picker:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .settings-btn {
   padding: 7px 13px;
   border: 1px solid var(--border);
@@ -225,6 +241,10 @@ body {
 
 /* --- Chat input --- */
 .controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 10px 14px 0;
   background: var(--paper);
 }
@@ -236,6 +256,26 @@ body {
   font-size: 0.85rem;
   color: var(--ink-muted);
   cursor: pointer;
+}
+
+.new-chat-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.new-chat-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.new-chat-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ask {
